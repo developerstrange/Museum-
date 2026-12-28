@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Museum</title>
+<style>
+:root{--ink:#282b3a;--acc:#3f4fa3;--s:6px 6px 14px #d3d7e2,-6px -6px 14px #fff;--in:inset 4px 4px 8px #d3d7e2,inset -4px -4px 8px #fff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.5 system-ui,sans-serif;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' fill='none' stroke='%237b86b8' stroke-opacity='.25' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M45 22c-22 0-34 14-30 30 4 17 24 22 33 16 7-5-2-12 6-16 7-3 18 3 21-8 3-13-12-22-30-22zM140 20l12-6 34 62-2 14-10-8zM30 170l52-52c6-6 14 2 8 8l-52 52M30 170c-12-2-12 10-22 18 14 6 30 2 30-10zM130 140c14-18 36-8 30 8s-28 10-20-4 34-6 44 6M150 175l4 11 11 4-11 4-4 11-4-11-11-4 11-4z'/%3E%3C/svg%3E")}
+main{max-width:720px;margin:auto;padding:20px 16px 48px}
+h1,h2{font-family:Georgia,serif;line-height:1.2;margin:0 0 8px;overflow-wrap:anywhere}
+h2{font-size:19px}p{white-space:pre-line;margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:20px 0}
+.box{display:block;background:#fff;border-radius:20px;padding:14px;box-shadow:var(--s);margin:18px 0;color:inherit;text-decoration:none}
+.grid .box{margin:0}
+.pic{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:12px;box-shadow:var(--in);margin-bottom:10px}
+button,.btn{font:600 15px system-ui;color:var(--acc);background:#fff;border:0;border-radius:14px;padding:11px 16px;box-shadow:var(--s);text-decoration:none;display:inline-block;margin:4px 6px 4px 0}
+input,textarea,select{width:100%;font:inherit;background:#fff;border:0;border-radius:14px;padding:12px;margin:4px 0 12px;box-shadow:var(--in)}
+dialog{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:12px;background:#000}
+dialog[open]{display:flex;flex-direction:column}dialog img{flex:1;min-height:0;object-fit:contain}
+</style></head><body><main id="app">Loading…</main>
+<dialog id="full"><img alt=""><button>Close</button></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient("https://uogyemyizbridofepfsz.supabase.co","sb_publishable_L6ZtYquYoJVHKKFT5vFijQ_h1Xt6G46");
+const app=document.getElementById("app"),full=document.getElementById("full");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const must=r=>{if(r.error)throw r.error;return r.data};
+const stars=n=>"★".repeat(n)+"☆".repeat(5-n);
+const field=(n,l,t="text",x="")=>`<label>${l}<input name="${n}" type="${t}" ${x}></label>`;
+let me,urls={};
+full.querySelector("button").onclick=()=>full.close();
+
+async function render(){
+try{
+me=(await db.auth.getSession()).data.session?.user;
+if(!me){app.innerHTML=`<h1>Museum</h1><p>Sign in, or create your own museum.</p><form class="box" data-f="auth">${field("email","Email","email","required")}${field("pass","Password (8 or more characters)","password","required minlength=8")}<button name="in">Sign in</button><button name="up">Create account</button></form>`;return}
+let mine=must(await db.from("museums").select().eq("owner",me.id).maybeSingle());
+if(!mine){mine=must(await db.from("museums").insert({}).select().single());
+const p=must(await db.from("categories").insert({name:"Paintings"}).select().single());
+must(await db.from("categories").insert(["Portraits","Landscapes","Abstract","Free Hand"].map(name=>({name,parent:p.id}))))}
+const [owner=me.id,cid]=location.hash.slice(1).split("/"),own=owner===me.id;
+const museum=own?mine:must(await db.from("museums").select().eq("owner",owner).single());
+const cats=must(await db.from("categories").select().eq("owner",owner).order("name"));
+const items=must(await db.from("items").select().eq("owner",owner));
+urls={};
+if(items.length)must(await db.storage.from("art").createSignedUrls(items.map(i=>i.path),3600)).forEach(u=>urls[u.path]=u.signedUrl);
+const tile=c=>{const ids=[c.id,...cats.filter(k=>k.parent===c.id).map(k=>k.id)],all=items.filter(i=>ids.includes(i.category_id));return `<a class="box" href="#${owner}/${c.id}">${all[0]?`<img class="pic" alt="" src="${esc(urls[all[0].path])}">`:`<span class="pic"></span>`}<h2>${esc(c.name)}</h2>${all.length} item${all.length==1?"":"s"}</a>`};
+const cat=cats.find(c=>c.id===cid);
+const addCat=parent=>own?`<form class="box" data-f="cat" data-parent="${parent}">${field("name",parent?"New subcategory":"New category","text","required maxlength=40")}<button>Add</button></form>`:"";
+let h="";
+if(!cat){
+h=`${own?"":`<a class="btn" href="#">My museum</a>`}<h1>${esc(museum.name)}</h1><div class="grid">${cats.filter(c=>!c.parent).map(tile).join("")}</div>${addCat("")}`;
+if(own){
+const vis=must(await db.from("viewers").select().eq("owner",me.id)).length;
+const joined=must(await db.from("viewers").select("owner").eq("viewer",me.id));
+const others=joined.length?must(await db.from("museums").select().in("owner",joined.map(j=>j.owner))):[];
+h+=`<form class="box" data-f="name">${field("name","Museum name","text",`required maxlength=40 value="${esc(mine.name)}"`)}<button>Save name</button></form>
+<form class="box" data-f="key"><h2>Let friends in</h2><p>Your museum code: <b>${esc(mine.code)}</b></p>${field("key","Set or change passkey","password","required minlength=8")}<button>Save passkey</button><p>${vis} visitor${vis==1?"":"s"} with access</p><button type="button" data-a="kick">Remove all visitors</button></form>
+<form class="box" data-f="join"><h2>Visit a friend</h2>${others.map(m=>`<a class="btn" href="#${m.owner}">${esc(m.name)}</a>`).join("")}${field("code","Museum code","text","required")}${field("key","Passkey","password","required")}<button>Enter museum</button></form><button data-a="out">Sign out</button>`}
+}else{
+const list=items.filter(i=>i.category_id===cat.id);
+const revs=list.length?must(await db.from("reviews").select().in("item_id",list.map(i=>i.id))):[];
+h=`<a class="btn" href="#${owner}${cat.parent?"/"+cat.parent:""}">Back</a><h1>${esc(cat.name)}</h1>`;
+if(!cat.parent)h+=`<div class="grid">${cats.filter(c=>c.parent===cat.id).map(tile).join("")}</div>${addCat(cat.id)}`;
+h+=list.map(i=>{const r=revs.filter(x=>x.item_id===i.id);return `<article class="box"><img class="pic" data-a="full" src="${esc(urls[i.path])}" alt="${esc(i.title)}"><h2>${esc(i.title)}</h2><p>${esc([i.artist,i.year].filter(Boolean).join(", "))}</p><p>${esc(i.about)}</p><button data-a="full">Full screen</button><button data-a="share" data-id="${i.id}">Share</button>${own?`<button data-a="del" data-id="${i.id}">Delete</button>`:""}
+<h2>Reviews</h2>${r.map(x=>`<p>${stars(x.stars)}\n${esc(x.body)}</p>`).join("")||"<p>No reviews yet.</p>"}<form data-f="rev" data-id="${i.id}"><select name="stars" required aria-label="Rating"><option value="">Choose stars</option>${[5,4,3,2,1].map(n=>`<option value="${n}">${stars(n)}</option>`).join("")}</select><textarea name="body" maxlength="300" aria-label="Review"></textarea><button>Post review</button></form></article>`}).join("");
+if(own&&cat.parent)h+=`<form class="box" data-f="item" data-id="${cat.id}"><h2>Add an item</h2>${field("photo","Photo","file",'accept="image/*" required')}${field("title","Title","text","required")}${field("artist","Artist")}${field("year","Year")}<label>Details<textarea name="about"></textarea></label><button>Add item</button></form>`;
+if(own)h+=`<button data-a="delcat" data-id="${cat.id}">Delete category</button>`}
+app.innerHTML=h;app.items=items;app.cats=cats;
+}catch(e){app.innerHTML=`<p>Something went wrong: ${esc(e.message)}</p><a class="btn" href="#">Go home</a>`}}
+
+const shrink=file=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>{const k=Math.min(1,1400/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(im.src);c.toBlob(ok,"image/jpeg",.82)};im.onerror=()=>no(Error("That photo couldn’t be opened. Try a JPG or PNG."));im.src=URL.createObjectURL(file)});
+
+app.addEventListener("submit",async e=>{e.preventDefault();
+const f=e.target,v=Object.fromEntries(new FormData(f)),btn=e.submitter;btn.disabled=true;
+try{const t=f.dataset.f;
+if(t==="auth"){const c={email:v.email,password:v.pass};must(await(btn.name==="up"?db.auth.signUp(c):db.auth.signInWithPassword(c)))}
+if(t==="cat")must(await db.from("categories").insert({name:v.name,parent:f.dataset.parent||null}));
+if(t==="name")must(await db.from("museums").update({name:v.name}).eq("owner",me.id));
+if(t==="key"){must(await db.rpc("set_passkey",{p:v.key}));alert("Passkey saved. Send your friend the museum code and passkey.")}
+if(t==="join"){const o=must(await db.rpc("join_museum",{p_code:v.code.trim(),p_pass:v.key}));if(!o)throw Error("Wrong code or passkey.");location.hash=o;return}
+if(t==="rev")must(await db.from("reviews").insert({item_id:f.dataset.id,stars:+v.stars,body:v.body}));
+if(t==="item"){const path=`${me.id}/${crypto.randomUUID()}.jpg`;must(await db.storage.from("art").upload(path,await shrink(v.photo),{contentType:"image/jpeg"}));
+must(await db.from("items").insert({category_id:f.dataset.id,title:v.title,artist:v.artist,year:v.year,about:v.about,path}))}
+await render()}catch(x){alert(x.message);btn.disabled=false}});
+
+app.addEventListener("click",async e=>{const b=e.target.closest("[data-a]");if(!b)return;
+const a=b.dataset.a,id=b.dataset.id;
+try{
+if(a==="full"){full.querySelector("img").src=b.closest("article").querySelector("img").src;full.showModal();return}
+if(a==="out"){await db.auth.signOut();location.hash="";render();return}
+if(a==="share"){const i=app.items.find(x=>x.id===id),file=new File([await(await fetch(urls[i.path])).blob()],"painting.jpg",{type:"image/jpeg"});
+if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file],title:i.title,text:i.title});
+else{const l=document.createElement("a");l.href=URL.createObjectURL(file);l.download=file.name;l.click()}return}
+if(!confirm("Are you sure? This can’t be undone."))return;
+if(a==="kick")must(await db.from("viewers").delete().eq("owner",me.id));
+if(a==="del"){const i=app.items.find(x=>x.id===id);must(await db.from("items").delete().eq("id",id));await db.storage.from("art").remove([i.path])}
+if(a==="delcat"){const ids=[id,...app.cats.filter(c=>c.parent===id).map(c=>c.id)],paths=app.items.filter(i=>ids.includes(i.category_id)).map(i=>i.path);
+must(await db.from("categories").delete().eq("id",id));if(paths.length)await db.storage.from("art").remove(paths);location.hash="";return}
+render()}catch(x){if(x.name!=="AbortError")alert(x.message)}});
+onhashchange=()=>{render();scrollTo(0,0)};render();
+</script></body></html>
