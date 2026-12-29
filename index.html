@@ -38,7 +38,7 @@ let mine=must(await db.from("museums").select().eq("owner",me.id).maybeSingle())
 if(!mine){mine=must(await db.from("museums").insert({}).select().single());
 const p=must(await db.from("categories").insert({name:"Paintings"}).select().single());
 must(await db.from("categories").insert(["Portraits","Landscapes","Abstract","Free Hand"].map(name=>({name,parent:p.id}))))}
-const [owner=me.id,cid]=location.hash.slice(1).split("/"),own=owner===me.id;
+const [o,cid]=location.hash.slice(1).split("/"),owner=o||me.id,own=owner===me.id;
 const museum=own?mine:must(await db.from("museums").select().eq("owner",owner).single());
 const cats=must(await db.from("categories").select().eq("owner",owner).order("name"));
 const items=must(await db.from("items").select().eq("owner",owner));
